@@ -59,6 +59,40 @@ let
     '';
   };
 
+  # The only air data the public instance may hold: PM2.5 as one row per day,
+  # from the purifier snapshot. Like the Garmin sanitiser it always leaves a
+  # file behind, empty when the snapshot is not there yet.
+  airPublic = writeShellApplication {
+    name = "timeline-air-public";
+    runtimeInputs = [
+      coreutils
+      duckdb
+    ];
+    text = ''
+      usage="usage: timeline-air-public <purifier.sqlite> <out.sqlite>"
+      in=''${1:?$usage}
+      out=''${2:?$usage}
+      tmp="$out.tmp"
+      rm -f "$tmp"
+
+      cd ${appSrc}/app
+      if [ -f "$in" ]; then
+        duckdb -unsigned -noheader -list \
+          -cmd "LOAD '${sqliteScanner}/sqlite_scanner.duckdb_extension'" \
+          -cmd "SET VARIABLE purifier = '$in'" \
+          -cmd "SET VARIABLE out = '$tmp'" \
+          -f air-public.sql
+      else
+        echo "no purifier snapshot at $in; publishing an empty set" >&2
+        duckdb -unsigned -noheader -list \
+          -cmd "LOAD '${sqliteScanner}/sqlite_scanner.duckdb_extension'" \
+          -cmd "ATTACH '$tmp' AS pub (TYPE sqlite)" \
+          -f air-schema.sql
+      fi
+      mv -f "$tmp" "$out"
+    '';
+  };
+
   # The recorder opens its DuckDB file read-write every minute and a reader's
   # lock fails that tick, so this holds the live file only for one copy and
   # retries if the recorder has it. The server only ever sees the result.
@@ -170,10 +204,10 @@ let
     '';
   };
 
-  sources = [ "lastfm" "reading" "parkrun" "chess" "garmin" ];
+  sources = [ "lastfm" "reading" "parkrun" "chess" "garmin" "air" ];
 
-  fixtureExports = runCommand "timeline-fixture-exports" { nativeBuildInputs = [ duckdb exportOne garminPublic ]; } ''
-    mkdir -p sq garmin $out
+  fixtureExports = runCommand "timeline-fixture-exports" { nativeBuildInputs = [ duckdb exportOne garminPublic airPublic purifierSnapshot ]; } ''
+    mkdir -p sq garmin priv $out
     run() {
       duckdb -unsigned -noheader -list \
         -cmd "LOAD '${sqliteScanner}/sqlite_scanner.duckdb_extension'" \
@@ -182,11 +216,15 @@ let
     run $PWD/sq ${../test/fixtures.sql}
     run $PWD/garmin ${../test/garmin.sql}
     timeline-garmin-public $PWD/garmin $PWD/sq/garmin.db
+    run $PWD/priv ${../test/private.sql}
+    timeline-purifier-snapshot $PWD/priv/status.duckdb $PWD/priv/purifier.sqlite
+    timeline-air-public $PWD/priv/purifier.sqlite $PWD/sq/air.db
     timeline-export-one sq/lastfm.db $out/lastfm.duckdb
     timeline-export-one sq/readingList.db $out/reading.duckdb
     timeline-export-one sq/parkruns.db $out/parkrun.duckdb
     timeline-export-one sq/chess.db $out/chess.duckdb
     timeline-export-one sq/garmin.db $out/garmin.duckdb
+    timeline-export-one sq/air.db $out/air.duckdb
   '';
 
   # What the browser's worker loads: the exports attach by range request from
@@ -209,6 +247,7 @@ let
     "${appSrc}/app/views-garmin.sql"
     "${appSrc}/app/lanes-public.sql"
     "${appSrc}/app/examples-public.sql"
+    "${appSrc}/app/examples-air-public.sql"
     "${appSrc}/app/instance-public.sql"
     "${appSrc}/app/core.sql"
     "${appSrc}/app/routes-public.sql"
@@ -304,9 +343,18 @@ let
       -f garmin-schema.sql
     cp $TMPDIR/empty.sqlite $out
   '';
+
+  emptyAir = runCommand "timeline-air-empty.sqlite" { nativeBuildInputs = [ duckdb ]; } ''
+    cd ${appSrc}/app
+    duckdb -unsigned -noheader -list \
+      -cmd "LOAD '${sqliteScanner}/sqlite_scanner.duckdb_extension'" \
+      -cmd "ATTACH '$TMPDIR/empty.sqlite' AS pub (TYPE sqlite)" \
+      -f air-schema.sql
+    cp $TMPDIR/empty.sqlite $out
+  '';
 in
 {
-  inherit garminPublic purifierSnapshot emptyGarmin timelineExport familySnapshot appDb fixtureExports;
+  inherit garminPublic airPublic emptyAir purifierSnapshot emptyGarmin timelineExport familySnapshot appDb fixtureExports;
 
   # Served under /_duckweb/ by duckweb itself: the stylesheet, its fonts and
   # the pan script. The design library's fonts are referenced as ../fonts/, so

@@ -1,9 +1,10 @@
 # The oneshot service, user and timer that run the sanitiser over the Garmin
-# snapshots and leave the rollups file a server attaches. Each instance gets its
+# snapshots (or the purifier snapshot) and leave the rollups file a server attaches. Each instance gets its
 # own file and user, so neither can be pointed at the other's state.
 {
   exe,
   name,
+  what ? "Garmin",
   stateName,
   snapshotDir,
   out,
@@ -12,7 +13,7 @@
 }:
 {
   service = {
-    description = "timeline: publish sanitised Garmin rollups (${name})";
+    description = "timeline: publish sanitised ${what} rollups (${name})";
     serviceConfig = {
       Type = "oneshot";
       ExecStart = "${exe} ${snapshotDir} ${out}";

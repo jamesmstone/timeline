@@ -30,11 +30,13 @@ in
         parkrun = "/var/lib/dbs/parkrun/parkruns.db";
         chess = "/var/lib/dbs/chess/chess.db";
         garmin = "/var/lib/timeline/garmin-public.sqlite";
+        air = "/var/lib/timeline/air-public.sqlite";
       };
       description = ''
         SQLite files to export, by name: each becomes <outDirectory>/v/<hash>/<name>.duckdb.
         Only public sources belong here. `garmin` must be the sanitised rollups
-        from services.timeline.garmin, never the raw snapshots.
+        from services.timeline.garmin, never the raw snapshots, and `air` the daily
+        rollup from services.timeline.air, never the purifier snapshot.
       '';
     };
 
@@ -57,8 +59,8 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = lib.sort lib.lessThan (lib.attrNames cfg.sources) == [ "chess" "garmin" "lastfm" "parkrun" "reading" ];
-        message = "services.timeline-export.sources must be exactly the five the page's macros read: chess, garmin, lastfm, parkrun, reading.";
+        assertion = lib.sort lib.lessThan (lib.attrNames cfg.sources) == [ "air" "chess" "garmin" "lastfm" "parkrun" "reading" ];
+        message = "services.timeline-export.sources must be exactly the six the page's macros read: air, chess, garmin, lastfm, parkrun, reading.";
       }
       {
         assertion = lib.all (n: !forbidden n) (lib.attrNames cfg.sources);
@@ -67,6 +69,10 @@ in
       {
         assertion = lib.all (p: !rawGarmin p) (lib.attrValues cfg.sources);
         message = "services.timeline-export.sources: a raw Garmin snapshot is never exported; point `garmin` at the sanitised rollups.";
+      }
+      {
+        assertion = lib.all (p: !(lib.hasInfix "purifier" (toString p))) (lib.attrValues cfg.sources);
+        message = "services.timeline-export.sources: the purifier snapshot is never exported; point `air` at the daily rollup.";
       }
     ];
 

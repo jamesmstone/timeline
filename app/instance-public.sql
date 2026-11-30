@@ -18,7 +18,7 @@ CREATE OR REPLACE MACRO home_intro() AS
 CREATE OR REPLACE MACRO sql_intro() AS
   'Read-only access to the public tables, run in your browser as DuckDB SQL: <code>lanes</code>, <code>lane_points</code>, '
   || '<code>lastfm.*</code>, <code>reading.*</code>, <code>parkrun.*</code>, <code>chess.*</code> and the sanitised '
-  || '<code>garmin.sleep</code> and <code>garmin.daily</code>.';
+  || '<code>garmin.sleep</code> and <code>garmin.daily</code>, and <code>air.pm25_daily</code>, the purifier''s PM2.5 by day.';
 
 CREATE OR REPLACE MACRO known(method, route) AS TABLE (
             SELECT 1 FROM duckweb_match(route, '/') WHERE method = 'GET'

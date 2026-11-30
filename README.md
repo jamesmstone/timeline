@@ -36,7 +36,7 @@ years. Always the horizontal layout.
 
 `services.timeline` (in `nixosModules.default`, x86_64-linux) runs duckweb, which
 renders each response from SQL over the public-safe sources: Last.fm, the
-reading list, parkrun, chess, and sanitised Garmin rollups. `/` is the lane
+reading list, parkrun, chess, sanitised Garmin rollups, and the purifier's PM2.5 as daily averages (`air.pm25_daily`). `/` is the lane
 timeline: the server draws an SVG three viewports wide and the page script pans
 it by moving the viewBox, fetching a fresh window from `/lanes.svg` near an edge.
 Without script the page is the same drawing at a fixed range, navigable by the
@@ -51,7 +51,7 @@ range request and renders the same routes there, with example queries and charts
 The attach set is the permission boundary. The process is handed only the
 `services.timeline.sources` files and a Garmin file produced by
 `timeline-garmin-public`, which keeps sleep nights and daily aggregates and
-nothing with a coordinate or a sub-day sample. `enable_external_access` is
+nothing with a coordinate or a sub-day sample. `services.timeline.air` does the same for the purifier snapshot: one row per day, nothing else. `enable_external_access` is
 switched off before the first request (DuckDB cannot turn it back on), and the unit
 is capped by `MemoryMax`, `CPUQuota` and DuckDB's `memory_limit`. DuckDB has no
 statement timeout, so those caps are the limit on an expensive query.
@@ -100,10 +100,10 @@ access off), and the public instance has no Quack listener.
 ## Exports
 
 `services.timeline-export` writes `<outDirectory>/v/<hash>/` with one `.duckdb` per
-public source (`lastfm`, `reading`, `parkrun`, `chess`, `garmin`) and `app.duckdb`, the
+public source (`lastfm`, `reading`, `parkrun`, `chess`, `garmin`, `air`) and `app.duckdb`, the
 page's macros built against them, then `version` naming the newest. Serve
 `outDirectory` as `/data` with range requests. Each page reads `version` first, so
 macros and tables always come from one export; three versions are kept. A source
 that is not readable yet keeps its file from the previous export. It refuses raw
-Garmin, chat, archive and purifier sources; Garmin goes out as the sanitised
-rollups only.
+Garmin, chat, archive and purifier sources; Garmin and the purifier go out as the
+sanitised daily rollups only.
