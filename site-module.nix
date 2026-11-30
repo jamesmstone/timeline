@@ -207,7 +207,7 @@ in
         assets = site.assets;
         searchPath =
           "memory.main,"
-          + lib.concatStringsSep "," (map (n: "${n}.main") (lib.attrNames cfg.sources ++ [ "garmin" ]));
+          + lib.concatStringsSep "," (map (n: "${n}.main") (lib.attrNames cfg.sources ++ [ "garmin" "air" ]));
       };
     };
 
