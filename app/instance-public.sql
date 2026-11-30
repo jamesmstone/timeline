@@ -3,10 +3,10 @@
 
 CREATE OR REPLACE MACRO site_nav(here) AS (
   '<a href="#main-content">Skip to main content</a><header data-site><nav aria-label=Main>'
-  || '<a href="/" target=_top>timeline</a><ul>'
+  || '<a href="/" target=_top>timeline</a><details data-menu><summary>Menu</summary><ul>'
   || '<li><a href="/" target=_top' || CASE WHEN here = '/' THEN ' aria-current=page' ELSE '' END || '>Lanes</a></li>'
   || '<li><a href="/sql"' || CASE WHEN here = '/sql' THEN ' aria-current=page' ELSE '' END || '>SQL</a></li>'
-  || '</ul></nav></header>');
+  || '</ul></details></nav></header>');
 
 -- /sql boots the browser worker; the other pages stay plain server documents, which is why their
 -- links leave the client (target=_top).

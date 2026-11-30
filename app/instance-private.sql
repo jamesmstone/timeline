@@ -5,11 +5,11 @@
 
 CREATE OR REPLACE MACRO site_nav(here) AS (
   '<a href="#main-content">Skip to main content</a><header data-site><nav aria-label=Main>'
-  || '<a href="/">timeline (private)</a><ul>'
+  || '<a href="/">timeline (private)</a><details data-menu><summary>Menu</summary><ul>'
   || '<li><a href="/"' || CASE WHEN here = '/' THEN ' aria-current=page' ELSE '' END || '>Lanes</a></li>'
   || '<li><a href="/chat"' || CASE WHEN here = '/chat' THEN ' aria-current=page' ELSE '' END || '>Chat</a></li>'
   || '<li><a href="/sql"' || CASE WHEN here = '/sql' THEN ' aria-current=page' ELSE '' END || '>SQL</a></li>'
-  || '</ul></nav></header>');
+  || '</ul></details></nav></header>');
 
 CREATE OR REPLACE MACRO hydrates() AS (false);
 CREATE OR REPLACE MACRO client_config() AS ('');
