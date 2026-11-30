@@ -76,6 +76,10 @@ pkgs.testers.runNixOSTest {
           snapshotDir = "${fixtures}/garmin";
           groups = [ ];
         };
+        air = {
+          enable = true;
+          purifierSnapshot = "${fixtures}/purifier.sqlite";
+        };
       };
 
       services.timeline-export = {
@@ -86,6 +90,7 @@ pkgs.testers.runNixOSTest {
           parkrun = "${fixtures}/parkruns.db";
           chess = "${fixtures}/chess.db";
           garmin = "/var/lib/timeline/garmin-public.sqlite";
+          air = "/var/lib/timeline-air/air-public.sqlite";
         };
       };
 
@@ -171,7 +176,7 @@ pkgs.testers.runNixOSTest {
         ver = machine.succeed("cat /var/lib/timeline-export/version").strip()
         base = f"http://127.0.0.1:8099/data/v/{ver}"
         stmts = ["LOAD '${site.httpfs}/httpfs.duckdb_extension'", "LOAD '${duckweb.duckweb.extensionFile}'", "LOAD '${duckweb.svg-charts.extensionFile}'"]
-        stmts += [f"ATTACH '{base}/{n}.duckdb' AS {n} (READ_ONLY)" for n in ["lastfm", "reading", "parkrun", "chess", "garmin"]]
+        stmts += [f"ATTACH '{base}/{n}.duckdb' AS {n} (READ_ONLY)" for n in ["lastfm", "reading", "parkrun", "chess", "garmin", "air"]]
         stmts += [f"ATTACH '{base}/app.duckdb' AS app (READ_ONLY)", "SET search_path='memory.main,app.main'"]
         sel = "SELECT string_agg(chunk, substr('x', 1, 0)) FROM render('GET', '/sql?q=" + enc(q) + "', " + header + ", substr('x', 1, 0)) AS r(chunk)"
         return "duckdb -unsigned -bail -noheader -list " + " ".join("-cmd " + shlex.quote(x) for x in stmts) + " -c " + shlex.quote(sel)
@@ -191,15 +196,18 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the export is one versioned directory of per-source DuckDB files, with nothing private"):
         machine.succeed("systemctl start timeline-garmin-public.service")
+        machine.succeed("systemctl start timeline-air-public.service")
         machine.succeed("systemctl start timeline-export.service")
         out = "/var/lib/timeline-export"
         ver = machine.succeed(f"cat {out}/version").strip()
         files = sorted(machine.succeed(f"ls {out}/v/{ver}").split())
-        assert files == sorted(f"{n}.duckdb{x}" for n in ["app", "chess", "garmin", "lastfm", "parkrun", "reading"] for x in ["", ".wal"]), files
+        assert files == sorted(f"{n}.duckdb{x}" for n in ["air", "app", "chess", "garmin", "lastfm", "parkrun", "reading"] for x in ["", ".wal"]), files
         assert machine.succeed(f"duckdb -noheader -list {out}/v/{ver}/lastfm.duckdb 'select count(*) from listens'").strip() == "601"
         assert machine.succeed(f"duckdb -noheader -list {out}/v/{ver}/garmin.duckdb 'select count(*) from sleep'").strip() == "1"
         machine.fail(f"grep -qa GPS-CANARY {out}/v/{ver}/garmin.duckdb")
         machine.fail(f"ls {out}/v/{ver} | grep -E 'tmp|chat|archive|purifier|monitoring'")
+        assert machine.succeed(f"duckdb -noheader -list {out}/v/{ver}/air.duckdb 'select \"day\", pm25_avg, pm25_max, samples from pm25_daily'").strip() == "2026-01-10|15.0|18.0|2"
+        assert machine.succeed(f"duckdb -noheader -list {out}/v/{ver}/air.duckdb 'select string_agg(column_name, chr(44) order by column_index) from duckdb_columns() where not internal'").strip() == "day,pm25_avg,pm25_max,samples"
         # Over HTTP with range requests, as the page's worker reads it.
         machine.wait_for_open_port(8099)
         assert machine.succeed(f"curl -sS -r 0-15 http://127.0.0.1:8099/data/v/{ver}/lastfm.duckdb | wc -c").strip() == "16"
@@ -266,8 +274,9 @@ pkgs.testers.runNixOSTest {
         assert crows("select count(*) n from lastfm.listens") == [{"n": 601}]
         assert len(crows("select * from range(100000)")) == 500
         names = sorted(r["database_name"] for r in crows("select distinct database_name from duckdb_databases()"))
-        assert names == ["app", "chess", "garmin", "lastfm", "memory", "parkrun", "reading", "system", "temp"], names
+        assert names == ["air", "app", "chess", "garmin", "lastfm", "memory", "parkrun", "reading", "system", "temp"], names
         assert sorted(r["table_name"] for r in crows("select table_name from duckdb_tables() where database_name = 'garmin'")) == ["daily", "sleep"]
+        assert sorted(r["table_name"] for r in crows("select table_name from duckdb_tables() where database_name = 'air'")) == ["pm25_daily"]
         fragment = machine.succeed(client("select 1 as one"))
         assert "<title>timeline SQL</title>" in fragment and "<!doctype" not in fragment and "window.__duckweb" not in fragment
         document = machine.succeed(client("select 1 as one", header="substr('x', 1, 0)"))
@@ -283,12 +292,14 @@ pkgs.testers.runNixOSTest {
                 assert 'src="data:image/svg+xml;base64,' in body, (e["title"], body[:600])
 
         # The public page is a shell that still lists the examples; its worker runs them over the exports.
-        for port, groups in [(8791, 5), (8792, 6)]:
+        for port, groups in [(8791, 6), (8792, 6)]:
             page = get(machine, "/sql", port=port)
             assert "data-examples" in page and "svg_chart" in page, page[:500]
             assert ("Chat and air" in page) == (port == 8792), port
         examples = crows("select gn, title, sql from examples order by gn, ord")
-        assert {e["gn"] for e in examples} == set(range(1, 6)), examples
+        assert {e["gn"] for e in examples} == set(range(1, 7)), examples
+        air = next(e for e in examples if e["title"] == "Air quality by day")
+        assert "WHO 24-hour (15)" in air["sql"] and "WHO annual (5)" in air["sql"], air
         for e in examples:
             check_example(e, machine.succeed(client(html.unescape(e["sql"]))))
         # The private instance runs its own SQL on the server, so its examples go through the route directly.
@@ -330,6 +341,8 @@ pkgs.testers.runNixOSTest {
         assert rows(machine, "select canary from garmin_activities.activity_records", 8792) == [{"canary": "GPS-CANARY"}]
         assert rows(machine, "select heart_rate from garmin_monitoring.monitoring_hr", 8792) == [{"heart_rate": 77}]
         assert rows(machine, "select count(*) n from chat_events", 8792) == [{"n": 3}]
+        air = next(e for e in private if e["title"] == "Air quality by day")
+        assert "WHO 24-hour (15)" in air["sql"] and "WHO annual (5)" in air["sql"], air
         assert rows(machine, "select body from archive.archived", 8792) == [{"body": "ARCHIVE-CANARY"}]
         assert rows(machine, "select count(*) n from purifier.status", 8792) == [{"n": 2}]
         for q in [

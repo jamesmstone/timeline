@@ -97,6 +97,8 @@
           inherit (built) assets app;
           garmin-public = built.garminPublic;
           garmin-empty = built.emptyGarmin;
+          air-public = built.airPublic;
+          air-empty = built.emptyAir;
           purifier-snapshot = built.purifierSnapshot;
           timeline-export = built.timelineExport;
           app-db = built.appDb;

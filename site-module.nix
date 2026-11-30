@@ -21,12 +21,18 @@ let
     else
       site.garmin-empty;
 
+  airDb =
+    if cfg.air.enable then
+      "${cfg.air.stateDirectory}/air-public.sqlite"
+    else
+      site.air-empty;
+
   # Each source is attached by the path the module is given and by nothing
   # else, and the attach set is the permission boundary: this process holds no
   # descriptor for a file it was not handed, whatever SQL arrives on /sql.
   attaches = lib.mapAttrsToList (
     name: path: "ATTACH ${sqlStr path} AS ${name} (TYPE sqlite, READ_ONLY)"
-  ) (cfg.sources // { garmin = garminDb; });
+  ) (cfg.sources // { garmin = garminDb; air = airDb; });
 
   rollup = import ./nix/garmin-rollup.nix {
     exe = lib.getExe site.garmin-public;
@@ -34,6 +40,16 @@ let
     stateName = "timeline";
     inherit (cfg.garmin) snapshotDir groups schedule;
     out = "${cfg.garmin.stateDirectory}/garmin-public.sqlite";
+  };
+
+  airRollup = import ./nix/garmin-rollup.nix {
+    exe = lib.getExe site.air-public;
+    name = "timeline-air";
+    what = "air quality";
+    stateName = "timeline-air";
+    snapshotDir = cfg.air.purifierSnapshot;
+    inherit (cfg.air) groups schedule;
+    out = "${cfg.air.stateDirectory}/air-public.sqlite";
   };
 in
 {
@@ -100,6 +116,35 @@ in
       };
     };
 
+    air = {
+      enable = lib.mkEnableOption "publishing the purifier's PM2.5 as daily averages (no samples, and nothing but PM2.5)";
+
+      purifierSnapshot = lib.mkOption {
+        type = lib.types.path;
+        default = "/var/lib/timeline-private/purifier.sqlite";
+        description = "The SQLite snapshot written by timeline-purifier-snapshot, which the sanitiser reads.";
+      };
+
+      groups = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+        description = "Supplementary groups the sanitiser needs to read the snapshot.";
+      };
+
+      schedule = lib.mkOption {
+        type = lib.types.str;
+        default = "*:25";
+        description = "OnCalendar expression for refreshing the daily rollup.";
+      };
+
+      stateDirectory = lib.mkOption {
+        type = lib.types.path;
+        readOnly = true;
+        default = "/var/lib/timeline-air";
+        description = "Where the rollup is written, world-readable.";
+      };
+    };
+
     memoryMax = lib.mkOption {
       type = lib.types.str;
       default = "1G";
@@ -146,6 +191,7 @@ in
         ".read ${site.app}/views-garmin.sql"
         ".read ${site.app}/lanes-public.sql"
         ".read ${site.app}/examples-public.sql"
+        ".read ${site.app}/examples-air-public.sql"
         ".read ${site.app}/instance-public.sql"
         ".read ${site.app}/client-config.sql"
         ".read ${site.app}/core.sql"
@@ -166,8 +212,8 @@ in
     };
 
     systemd.services.duckweb-timeline = {
-      wants = lib.mkIf cfg.garmin.enable [ "timeline-garmin-public.service" ];
-      after = lib.mkIf cfg.garmin.enable [ "timeline-garmin-public.service" ];
+      wants = lib.optional cfg.garmin.enable "timeline-garmin-public.service" ++ lib.optional cfg.air.enable "timeline-air-public.service";
+      after = lib.optional cfg.garmin.enable "timeline-garmin-public.service" ++ lib.optional cfg.air.enable "timeline-air-public.service";
       serviceConfig = (import ./nix/hardening.nix) // {
         CPUQuota = cfg.cpuQuota;
       };
@@ -177,5 +223,10 @@ in
     users.users.timeline-garmin = lib.mkIf cfg.garmin.enable rollup.user;
     users.groups.timeline-garmin = lib.mkIf cfg.garmin.enable { };
     systemd.timers.timeline-garmin-public = lib.mkIf cfg.garmin.enable rollup.timer;
+
+    systemd.services.timeline-air-public = lib.mkIf cfg.air.enable airRollup.service;
+    users.users.timeline-air = lib.mkIf cfg.air.enable airRollup.user;
+    users.groups.timeline-air = lib.mkIf cfg.air.enable { };
+    systemd.timers.timeline-air-public = lib.mkIf cfg.air.enable airRollup.timer;
   };
 }
