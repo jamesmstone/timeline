@@ -144,7 +144,9 @@ pkgs.testers.runNixOSTest {
       };
     };
 
-  testScript = ''
+  testScript =
+    { nodes, ... }:
+    ''
     import html
     import json
     import re
@@ -177,7 +179,7 @@ pkgs.testers.runNixOSTest {
         base = f"http://127.0.0.1:8099/data/v/{ver}"
         stmts = ["LOAD '${site.httpfs}/httpfs.duckdb_extension'", "LOAD '${duckweb.duckweb.extensionFile}'", "LOAD '${duckweb.svg-charts.extensionFile}'"]
         stmts += [f"ATTACH '{base}/{n}.duckdb' AS {n} (READ_ONLY)" for n in ["lastfm", "reading", "parkrun", "chess", "garmin", "air"]]
-        stmts += [f"ATTACH '{base}/app.duckdb' AS app (READ_ONLY)", "SET search_path='memory.main,app.main'"]
+        stmts += [f"ATTACH '{base}/app.duckdb' AS app (READ_ONLY)", "SET search_path='${nodes.machine.services.duckweb.servers.timeline.sites.timeline.searchPath},app.main'"]
         sel = "SELECT string_agg(chunk, substr('x', 1, 0)) FROM render('GET', '/sql?q=" + enc(q) + "', " + header + ", substr('x', 1, 0)) AS r(chunk)"
         return "duckdb -unsigned -bail -noheader -list " + " ".join("-cmd " + shlex.quote(x) for x in stmts) + " -c " + shlex.quote(sel)
 
@@ -277,6 +279,7 @@ pkgs.testers.runNixOSTest {
         assert names == ["air", "app", "chess", "garmin", "lastfm", "memory", "parkrun", "reading", "system", "temp"], names
         assert sorted(r["table_name"] for r in crows("select table_name from duckdb_tables() where database_name = 'garmin'")) == ["daily", "sleep"]
         assert sorted(r["table_name"] for r in crows("select table_name from duckdb_tables() where database_name = 'air'")) == ["pm25_daily"]
+        assert crows("select count(*) n from pm25_daily") == [{"n": 1}]
         fragment = machine.succeed(client("select 1 as one"))
         assert "<title>timeline SQL</title>" in fragment and "<!doctype" not in fragment and "window.__duckweb" not in fragment
         document = machine.succeed(client("select 1 as one", header="substr('x', 1, 0)"))
