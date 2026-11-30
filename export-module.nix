@@ -30,7 +30,7 @@ in
         parkrun = "/var/lib/dbs/parkrun/parkruns.db";
         chess = "/var/lib/dbs/chess/chess.db";
         garmin = "/var/lib/timeline/garmin-public.sqlite";
-        air = "/var/lib/timeline/air-public.sqlite";
+        air = "/var/lib/timeline-air/air-public.sqlite";
       };
       description = ''
         SQLite files to export, by name: each becomes <outDirectory>/v/<hash>/<name>.duckdb.

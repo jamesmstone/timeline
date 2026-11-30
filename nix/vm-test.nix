@@ -90,7 +90,7 @@ pkgs.testers.runNixOSTest {
           parkrun = "${fixtures}/parkruns.db";
           chess = "${fixtures}/chess.db";
           garmin = "/var/lib/timeline/garmin-public.sqlite";
-          air = "/var/lib/timeline/air-public.sqlite";
+          air = "/var/lib/timeline-air/air-public.sqlite";
         };
       };
 

@@ -46,7 +46,7 @@ let
     exe = lib.getExe site.air-public;
     name = "timeline-air";
     what = "air quality";
-    stateName = "timeline";
+    stateName = "timeline-air";
     snapshotDir = cfg.air.purifierSnapshot;
     inherit (cfg.air) groups schedule;
     out = "${cfg.air.stateDirectory}/air-public.sqlite";
@@ -140,7 +140,7 @@ in
       stateDirectory = lib.mkOption {
         type = lib.types.path;
         readOnly = true;
-        default = "/var/lib/timeline";
+        default = "/var/lib/timeline-air";
         description = "Where the rollup is written, world-readable.";
       };
     };
