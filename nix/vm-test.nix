@@ -330,6 +330,8 @@ pkgs.testers.runNixOSTest {
         assert rows(machine, "select canary from garmin_activities.activity_records", 8792) == [{"canary": "GPS-CANARY"}]
         assert rows(machine, "select heart_rate from garmin_monitoring.monitoring_hr", 8792) == [{"heart_rate": 77}]
         assert rows(machine, "select count(*) n from chat_events", 8792) == [{"n": 3}]
+        air = next(e for e in private if e["title"] == "Air quality by day")
+        assert "WHO 24-hour (15)" in air["sql"] and "WHO annual (5)" in air["sql"], air
         assert rows(machine, "select body from archive.archived", 8792) == [{"body": "ARCHIVE-CANARY"}]
         assert rows(machine, "select count(*) n from purifier.status", 8792) == [{"n": 2}]
         for q in [

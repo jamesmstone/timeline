@@ -32,10 +32,11 @@ FROM (
   GROUP BY 1
 ) m$$),
   (6, 'Chat and air', 3, 'Air quality by day',
-   'The purifier''s average PM2.5 for each of the last 60 days it recorded.',
+   'The purifier''s average PM2.5 for each of the last 60 days it recorded, against the WHO guideline levels.',
    $$SELECT svg_chart(
-  list({'day': d, 'PM2.5 (µg/m³)': pm25} ORDER BY d),
-  {'type': 'line', 'title': 'Average PM2.5 per day', 'aspect_ratio': 3}
+  list({'day': d, 'PM2.5 (µg/m³)': pm25, 'WHO 24-hour (15)': 15, 'WHO annual (5)': 5} ORDER BY d),
+  {'type': 'line', 'title': 'Average PM2.5 per day', 'aspect_ratio': 3, 'series': [
+     {'key': 'PM2.5 (µg/m³)'}, {'key': 'WHO 24-hour (15)'}, {'key': 'WHO annual (5)'}]}
 ) AS chart
 FROM (
   SELECT strftime(to_timestamp(t0), '%Y-%m-%d') AS d, round(avg(value), 1) AS pm25
