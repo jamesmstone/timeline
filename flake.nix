@@ -49,15 +49,15 @@
           pkgs = pkgsFor.${system};
           duckweb = inputs.duckweb.packages.${system};
 
-          # DuckDB ships sqlite_scanner as a download rather than a build output.
+          # DuckDB ships sqlite_scanner as a download, versioned to duckweb's DuckDB rather than a build output.
           # DuckDB derives the entrypoint symbol from the file name, so the
           # store path cannot be the extension itself.
           sqliteScanner = pkgs.runCommand "sqlite_scanner" { } ''
             mkdir -p $out
             ${pkgs.gzip}/bin/gunzip -c ${
               pkgs.fetchurl {
-                url = "http://extensions.duckdb.org/v2.0.0/linux_amd64/sqlite_scanner.duckdb_extension.gz";
-                hash = "sha256-Wbigum11mdSqWEvSTotMwyRwdrsXQVf0PhEOVubHLoY=";
+                url = "http://extensions.duckdb.org/v${duckweb.duckdbStatic.version}/linux_amd64/sqlite_scanner.duckdb_extension.gz";
+                hash = "sha256-IPQT4WxjD8IMMxeHe6vNQ6/68MgNaAj5aRnync2SSjw=";
               }
             } > $out/sqlite_scanner.duckdb_extension
           '';
@@ -71,13 +71,13 @@
               mkdir -p $out
               ${pkgs.gzip}/bin/gunzip -c ${
                 pkgs.fetchurl {
-                  url = "http://extensions.duckdb.org/v2.0.0/linux_amd64/${name}.duckdb_extension.gz";
+                  url = "http://extensions.duckdb.org/v${duckweb.duckdbStatic.version}/linux_amd64/${name}.duckdb_extension.gz";
                   inherit hash;
                 }
               } > $out/${name}.duckdb_extension
             '';
-          quack = fetchExtension "quack" "sha256-+aXA0uDu8PdUarpFeauA110WfN9IgwRZ+vZzeKsgAP4=";
-          httpfs = fetchExtension "httpfs" "sha256-7mx9fmCl2htva/YVa0KYtV3c4ElqW/5ii9arbUfrjj4=";
+          quack = fetchExtension "quack" "sha256-8hOtx8GoEFmWBPOfHZpL28cPNm3RWYgwku9y0iP6ubU=";
+          httpfs = fetchExtension "httpfs" "sha256-yIqWhjNrk9LN4+9XStcQHxx75TlqKvim61PJytHbLcI=";
 
           built = pkgs.callPackage ./nix/site.nix {
             duckdb = duckweb.duckdbStatic;
