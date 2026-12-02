@@ -101,6 +101,7 @@
           air-empty = built.emptyAir;
           purifier-snapshot = built.purifierSnapshot;
           timeline-export = built.timelineExport;
+          timeline-endpoint = built.timelineEndpoint;
           app-db = built.appDb;
           family-snapshot = built.familySnapshot;
         };
@@ -128,6 +129,7 @@
               duckweb = inputs.duckweb;
             })
             (import ./export-module.nix { self = inputs.self; })
+            (import ./endpoints-module.nix { self = inputs.self; })
             (import ./private-module.nix {
               self = inputs.self;
               duckweb = inputs.duckweb;

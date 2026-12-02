@@ -107,3 +107,48 @@ macros and tables always come from one export; three versions are kept. A source
 that is not readable yet keeps its file from the previous export. It refuses raw
 Garmin, chat, archive and purifier sources; Garmin and the purifier go out as the
 sanitised daily rollups only.
+
+## Endpoints
+
+`services.timeline-endpoints` turns a query into a static file, so another site
+can read a small, fresh, cacheable `GET` and run nothing itself:
+
+```nix
+services.timeline-endpoints = {
+  enable = true;
+  endpoints.music = {
+    cron = "*/5 * * * *";
+    sql = ''
+      SELECT t.name AS song, ar.name AS artist, t.plays,
+             t.total_estimated_listen_time AS listen_seconds,
+             l.date_uts AS listened_at
+      FROM lastfm.listens l
+      JOIN lastfm.tracks t ON t.id = l.tracks_id
+      JOIN lastfm.albums al ON al.id = t.albums_id
+      JOIN lastfm.artists ar ON ar.id = al.artists_id
+      ORDER BY l.date_uts DESC LIMIT 1
+    '';
+  };
+};
+```
+
+Each endpoint is a oneshot unit and a timer. `<name>` is written to
+`<outDirectory>/<name>.json` (default `/var/lib/timeline-endpoints`) as a JSON
+array with one object per row, `[]` for none, by copy-then-rename, so a reader
+never sees half a file and a run that fails keeps the previous one. The first
+run is 30 seconds after the timer starts, so a deploy does not leave a gap. Serve
+`outDirectory` as plain files, e.g. at `/api/`, with whatever `Cache-Control`
+suits the cron.
+
+`cron` is five-field cron, or `@hourly`, `@daily`, `@weekly`, `@monthly` and
+`@yearly`. Fields take `*`, numbers, ranges, `*/n` or `a-b/n` steps and comma lists;
+day-of-week is 0 to 7. systemd has no cron syntax, so each expression is
+translated to an `OnCalendar` at evaluation time (`nix/cron.nix`), and a bad one fails
+the build. Restricting both day-of-month and day-of-week is an error: cron ORs the
+two and `OnCalendar` ANDs them.
+
+The queries read the same read-only `sources` as the export and are refused the
+same private ones: raw Garmin, chat, archive and purifier. The SQL is deployment
+config, not visitor input, and runs in a sandboxed unit with no network, writing
+only under `outDirectory`. A source that cannot be attached fails every endpoint,
+so name only the files that exist.
