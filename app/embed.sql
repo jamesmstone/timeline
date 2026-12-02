@@ -87,7 +87,8 @@ CREATE OR REPLACE MACRO embed_svg(f, t, w, h) AS (
 -- same lanes as the horizontal form and turns the drawing a quarter turn, so a bar's baseline
 -- ends up on the column's left; the lane list is reversed to keep the lanes in the same order
 -- left to right. Text is left out of the turn and set upright: tick labels in a gutter on the
--- left, lane names above the columns.
+-- left, lane names above the columns. An item that starts before the range would run up over the
+-- names, so the drawing is clipped to the plot.
 CREATE OR REPLACE MACRO embed_short(id, label) AS
   (CASE id WHEN 'hr' THEN 'Heart' WHEN 'stress' THEN 'Stress' WHEN 'sleep' THEN 'Sleep' WHEN 'steps' THEN 'Steps'
            WHEN 'music' THEN 'Music' WHEN 'family' THEN 'Family' WHEN 'read' THEN 'Read' ELSE label END);
@@ -106,9 +107,10 @@ CREATE OR REPLACE MACRO embed_svg_v(f, t, w, h) AS (
     '<svg xmlns="http://www.w3.org/2000/svg" width=' || w || ' height=' || h || ' viewBox="0 0 ' || w || ' ' || h
     || '" role=img aria-label="Timeline lanes" data-timeline-svg data-from=' || f::BIGINT || ' data-to=' || t::BIGINT
     || ' data-span=' || (t - f)::BIGINT || ' preserveAspectRatio="xMinYMin slice">' || embed_style()
-    || '<g transform="matrix(0 1 -' || round(g.s, 6) || ' 0 ' || round(w + g.s * axis_h(), 6) || ' ' || embed_head() || ')">'
+    || '<clipPath id=plot><rect x=0 y=' || embed_head() || ' width=' || w || ' height=' || (h - embed_head()) || '></rect></clipPath>'
+    || '<g clip-path="url(#plot)"><g transform="matrix(0 1 -' || round(g.s, 6) || ' 0 ' || round(w + g.s * axis_h(), 6) || ' ' || embed_head() || ')">'
     || regexp_replace(regexp_replace(regexp_replace(raw.svg, '^<svg[^>]*>', ''), '</svg>$', ''), '<text [^>]*>[^<]*</text>', '', 'g')
-    || '</g><g class=grid>'
+    || '</g></g><g class=grid>'
     || coalesce((SELECT string_agg('<text x=' || (embed_gutter() - 6) || ' y=' || round(embed_head() + x::DOUBLE + 11, 2)
                                    || ' text-anchor=end>' || label || '</text>', '' ORDER BY x::DOUBLE)
                    FROM ticks WHERE embed_head() + x::DOUBLE + 11 <= h - 2), '')
