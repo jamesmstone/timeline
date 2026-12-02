@@ -82,7 +82,7 @@ CREATE OR REPLACE MACRO lanes_svg_of(f, t, span, vstart, w, ids) AS (
       || ' width=' || printf('%.2f', greatest(p.bw * p.u - 0.6, 0.8))
       || ' height=' || printf('%.2f', h.h) || '><title>'
       || duckweb_escape(strftime(epoch_ms((p.f + b.b * p.bw) * 1000), '%-d %b %Y'))
-      || CASE WHEN l.kind = 'level' THEN printf(' · avg %.1f', b.v) ELSE format(' · {:,}', b.c) END
+      || CASE WHEN l.kind = 'level' THEN printf(' · avg %.1f', b.v::DOUBLE) ELSE format(' · {:,}', b.c) END
       || '</title></rect>'
     FROM bars b JOIN sel l ON l.id = b.lane
     JOIN p ON true
