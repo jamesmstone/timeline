@@ -49,6 +49,10 @@ pkgs.testers.runNixOSTest {
             root * /var/lib/timeline-export
             file_server
           }
+          handle_path /api/* {
+            root * /var/lib/timeline-endpoints
+            file_server
+          }
           handle {
             reverse_proxy 127.0.0.1:8791
           }
@@ -91,6 +95,15 @@ pkgs.testers.runNixOSTest {
           chess = "${fixtures}/chess.db";
           garmin = "/var/lib/timeline/garmin-public.sqlite";
           air = "/var/lib/timeline-air/air-public.sqlite";
+        };
+      };
+
+      services.timeline-endpoints = {
+        enable = true;
+        sources.lastfm = "${fixtures}/lastfm.db";
+        endpoints.plays = {
+          cron = "*/15 6-22 * * 1-5";
+          sql = "SELECT count(*)::INTEGER AS plays, max(date_uts)::BIGINT AS latest FROM lastfm.listens;";
         };
       };
 
@@ -217,6 +230,18 @@ pkgs.testers.runNixOSTest {
         # A second run with nothing changed is the same version; a changed source is a new one.
         machine.succeed("systemctl start timeline-export.service")
         assert machine.succeed(f"cat {out}/version").strip() == ver
+
+    with subtest("a configured endpoint is a static JSON file, on the cron it was given"):
+        machine.succeed("systemctl start timeline-endpoint-plays.service")
+        machine.wait_for_open_port(8099)
+        body = machine.succeed("curl -sS http://127.0.0.1:8099/api/plays.json")
+        data = json.loads(body)
+        assert len(data) == 1 and data[0]["plays"] == 601 and data[0]["latest"] > 0, body
+        assert machine.succeed("curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8099/api/missing.json").strip() == "404"
+        # Cron `*/15 6-22 * * 1-5`, as the timer carries it.
+        cal = machine.succeed("systemctl show timeline-endpoint-plays.timer -p TimersCalendar --value")
+        assert "Mon..Fri" in cal and ":00,15,30,45:" in cal, cal
+        machine.fail("ls /var/lib/timeline-endpoints | grep tmp")
 
     with subtest("the page arrives complete, with the drawing already in it"):
         page = get(machine, "/?span=345600&at=1767960000")

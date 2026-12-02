@@ -335,6 +335,48 @@ let
     '';
   };
 
+  # Runs one configured query over the attached sources and writes its rows as
+  # a JSON array, copy-then-rename so a reader never sees a half-written file.
+  # The SQL is deployment config, not visitor input: the sources are attached
+  # READ_ONLY and the unit's sandbox is what limits the rest. A failed run
+  # leaves the previous file in place.
+  timelineEndpoint = writeShellApplication {
+    name = "timeline-endpoint";
+    runtimeInputs = [
+      coreutils
+      duckdb
+    ];
+    text = ''
+      usage="usage: timeline-endpoint <out.json> <query.sql> <name>=<sqlite file>..."
+      out=''${1:?$usage}
+      query=''${2:?$usage}
+      shift 2
+      tmp="$out.tmp"
+      script=$(mktemp)
+      trap 'rm -f "$script" "$tmp"' EXIT
+      rm -f "$tmp"
+
+      # The query goes inside COPY (...), so a trailing semicolon must go.
+      sql=$(<"$query")
+      sql=''${sql%"''${sql##*[![:space:]]}"}
+      sql=''${sql%;}
+
+      {
+        echo "LOAD '${sqliteScanner}/sqlite_scanner.duckdb_extension';"
+        for spec in "$@"; do
+          name=''${spec%%=*}
+          path=''${spec#*=}
+          printf "ATTACH '%s' AS %s (TYPE sqlite, READ_ONLY);\n" "''${path//\'/\'\'}" "$name"
+        done
+        printf 'COPY (\n%s\n) TO '"'"'%s'"'"' (FORMAT json, ARRAY true);\n' "$sql" "$tmp"
+      } > "$script"
+
+      duckdb -unsigned -bail -noheader -list -f "$script"
+      chmod 0644 "$tmp"
+      mv -f "$tmp" "$out"
+    '';
+  };
+
   emptyGarmin = runCommand "timeline-garmin-empty.sqlite" { nativeBuildInputs = [ duckdb ]; } ''
     cd ${appSrc}/app
     duckdb -unsigned -noheader -list \
@@ -354,7 +396,7 @@ let
   '';
 in
 {
-  inherit garminPublic airPublic emptyAir purifierSnapshot emptyGarmin timelineExport familySnapshot appDb fixtureExports;
+  inherit garminPublic airPublic emptyAir purifierSnapshot emptyGarmin timelineExport timelineEndpoint familySnapshot appDb fixtureExports;
 
   # Served under /_duckweb/ by duckweb itself: the stylesheet, its fonts and
   # the pan script. The design library's fonts are referenced as ../fonts/, so
