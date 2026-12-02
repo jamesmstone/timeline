@@ -87,11 +87,19 @@ async function keep(cache, url, response, type) {
   }
 }
 
+export function fetchOrigin(request, doFetch = fetch) {
+  return doFetch(
+    new Request(request, {
+      signal: AbortSignal.timeout(ORIGIN_TIMEOUT_MS),
+      redirect: "manual",
+    }),
+  );
+}
+
 export default {
   fetch(request, _env, ctx) {
     return handle(request, {
-      fetchOrigin: (r) =>
-        fetch(new Request(r, { signal: AbortSignal.timeout(ORIGIN_TIMEOUT_MS) })),
+      fetchOrigin: (r) => fetchOrigin(r),
       cache: caches.default,
       waitUntil: (p) => ctx.waitUntil(p),
     });

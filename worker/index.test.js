@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { handle } from "./index.js";
+import { fetchOrigin, handle } from "./index.js";
 
 const BASE = "https://timeline.jamesst.one";
 
@@ -58,6 +58,20 @@ describe("passthrough", () => {
     const { res } = await run("/sql", { method: "POST", origin: svg });
     expect(res.status).toBe(405);
     expect(res.headers.get("Allow")).toBe("GET, HEAD");
+  });
+});
+
+describe("redirects", () => {
+  test("origin 3xx reaches the client unfollowed", async () => {
+    const seen = [];
+    const doFetch = async (req) => {
+      seen.push(req.redirect);
+      return new Response(null, { status: 301, headers: { Location: "https://timeline.jamesst.one/x/" } });
+    };
+    const { res } = await run("/x", { origin: (r) => fetchOrigin(r, doFetch) });
+    expect(seen).toEqual(["manual"]);
+    expect(res.status).toBe(301);
+    expect(res.headers.get("Location")).toBe("https://timeline.jamesst.one/x/");
   });
 });
 
