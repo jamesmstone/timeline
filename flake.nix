@@ -152,7 +152,8 @@
         // {
           pan = pkgsFor.${system}.runCommand "timeline-pan-test" { nativeBuildInputs = [ pkgsFor.${system}.bun ]; } ''
             cp -r ${./web} web
-            bun test web
+            cp -r ${./worker} worker
+            bun test web worker
             touch $out
           '';
         }
