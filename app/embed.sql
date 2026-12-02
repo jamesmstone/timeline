@@ -15,26 +15,34 @@ CREATE OR REPLACE MACRO embed_size(v, dflt) AS
      TRY_CAST(nullif(regexp_extract(v, '^(\d+(?:\.\d+)?)(?:px)?$', 1), '') AS DOUBLE), dflt))::BIGINT)));
 
 -- bad is true when a parameter was given and did not parse, or the range is
--- shorter than an hour or longer than five years.
+-- shorter than an hour or longer than five years. v is the vertical layout: time down the
+-- page, a column per lane. layout=auto (the default) picks it when the image is under 640
+-- wide or, with a height given, taller than wide. A height left out defaults to 900 tall
+-- when vertical and 520 when not.
 CREATE OR REPLACE MACRO embed_params(route) AS (
   WITH q AS (SELECT nullif(duckweb_query(route, 'start'), '') AS s, nullif(duckweb_query(route, 'end'), '') AS e,
                     nullif(duckweb_query(route, 'duration'), '') AS d, nullif(duckweb_query(route, 'width'), '') AS w,
-                    nullif(duckweb_query(route, 'maxWidth'), '') AS mw, nullif(duckweb_query(route, 'height'), '') AS h),
+                    nullif(duckweb_query(route, 'maxWidth'), '') AS mw, nullif(duckweb_query(route, 'height'), '') AS h,
+                    lower(nullif(duckweb_query(route, 'layout'), '')) AS lay),
   r AS (SELECT q.*, embed_time(q.s) AS ts, embed_time(q.e) AS te, embed_duration(q.d) AS td,
                coalesce(embed_duration(q.d), 604800) AS dur, (epoch(now())::BIGINT // 60) * 60 AS now_ FROM q),
   f AS (SELECT r.*,
           CASE WHEN ts IS NOT NULL AND te IS NOT NULL THEN ts
                WHEN te IS NOT NULL THEN te - dur WHEN ts IS NOT NULL THEN ts ELSE now_ - dur END AS f,
           CASE WHEN ts IS NOT NULL AND te IS NOT NULL THEN te
-               WHEN te IS NOT NULL THEN te WHEN ts IS NOT NULL THEN ts + dur ELSE now_ END AS t FROM r)
+               WHEN te IS NOT NULL THEN te WHEN ts IS NOT NULL THEN ts + dur ELSE now_ END AS t FROM r),
+  z AS (SELECT f.*, least(embed_size(mw, 1e9), embed_size(w, 1200)) AS wpx, embed_size(h, 520) AS hpx FROM f),
+  y AS (SELECT z.*, CASE lay WHEN 'vertical' THEN true WHEN 'horizontal' THEN false
+                         ELSE wpx < 640 OR (h IS NOT NULL AND hpx > wpx) END AS vert FROM z)
   SELECT {
-    'f': f, 't': t,
-    'w': least(embed_size(mw, 1e9), embed_size(w, 1200)), 'h': embed_size(h, 520),
+    'f': f, 't': t, 'w': wpx, 'v': vert,
+    'h': CASE WHEN h IS NOT NULL THEN hpx WHEN vert THEN 900 ELSE 520 END,
     'bad': (s IS NOT NULL AND ts IS NULL) OR (e IS NOT NULL AND te IS NULL) OR (d IS NOT NULL AND td IS NULL)
            OR (w IS NOT NULL AND TRY_CAST(nullif(regexp_extract(w, '^(\d+(?:\.\d+)?)(?:px)?$', 1), '') AS DOUBLE) IS NULL)
            OR (h IS NOT NULL AND TRY_CAST(nullif(regexp_extract(h, '^(\d+(?:\.\d+)?)(?:px)?$', 1), '') AS DOUBLE) IS NULL)
            OR (mw IS NOT NULL AND TRY_CAST(nullif(regexp_extract(mw, '^(\d+(?:\.\d+)?)(?:px)?$', 1), '') AS DOUBLE) IS NULL)
-           OR t - f < 3600 OR t - f > 157852800 } FROM f);
+           OR (lay IS NOT NULL AND lay NOT IN ('horizontal', 'vertical', 'auto'))
+           OR t - f < 3600 OR t - f > 157852800 } FROM y);
 
 CREATE OR REPLACE MACRO embed_style() AS
   '<style>text{font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;stroke:none;font-size:12px}'
@@ -75,10 +83,47 @@ CREATE OR REPLACE MACRO embed_svg(f, t, w, h) AS (
     || '</svg>'))
   FROM raw, k);
 
+-- The vertical form: time runs down the page, one column per lane, hr leftmost. It draws the
+-- same lanes as the horizontal form and turns the drawing a quarter turn, so a bar's baseline
+-- ends up on the column's left; the lane list is reversed to keep the lanes in the same order
+-- left to right. Text is left out of the turn and set upright: tick labels in a gutter on the
+-- left, lane names above the columns.
+CREATE OR REPLACE MACRO embed_short(id, label) AS
+  (CASE id WHEN 'hr' THEN 'Heart' WHEN 'stress' THEN 'Stress' WHEN 'sleep' THEN 'Sleep' WHEN 'steps' THEN 'Steps'
+           WHEN 'music' THEN 'Music' WHEN 'family' THEN 'Family' WHEN 'read' THEN 'Read' ELSE label END);
+
+CREATE OR REPLACE MACRO embed_gutter() AS 76;
+CREATE OR REPLACE MACRO embed_head() AS 28;
+
+CREATE OR REPLACE MACRO embed_svg_v(f, t, w, h) AS (
+  WITH ids AS (SELECT list_reverse(embed_lanes()) AS ids),
+       n AS (SELECT count(*) AS n FROM lanes WHERE list_contains(embed_lanes(), id)),
+       g AS (SELECT n.n, (w - embed_gutter()) / n.n::DOUBLE / lane_h() AS s FROM n),
+       raw AS (SELECT lanes_svg_of(f, t, t - f, f, h - embed_head(), ids.ids) AS svg FROM ids),
+       ticks AS (SELECT unnest(regexp_extract_all(raw.svg, '<text x=([-0-9.]+) y=[-0-9]+>([^<]*)</text>', 1)) AS x,
+                        unnest(regexp_extract_all(raw.svg, '<text x=([-0-9.]+) y=[-0-9]+>([^<]*)</text>', 2)) AS label FROM raw)
+  SELECT xml_attrs(
+    '<svg xmlns="http://www.w3.org/2000/svg" width=' || w || ' height=' || h || ' viewBox="0 0 ' || w || ' ' || h
+    || '" role=img aria-label="Timeline lanes" data-timeline-svg data-from=' || f::BIGINT || ' data-to=' || t::BIGINT
+    || ' data-span=' || (t - f)::BIGINT || ' preserveAspectRatio="xMinYMin slice">' || embed_style()
+    || '<g transform="matrix(0 1 -' || round(g.s, 6) || ' 0 ' || round(w + g.s * axis_h(), 6) || ' ' || embed_head() || ')">'
+    || regexp_replace(regexp_replace(regexp_replace(raw.svg, '^<svg[^>]*>', ''), '</svg>$', ''), '<text [^>]*>[^<]*</text>', '', 'g')
+    || '</g><g class=grid>'
+    || coalesce((SELECT string_agg('<text x=' || (embed_gutter() - 6) || ' y=' || round(embed_head() + x::DOUBLE + 11, 2)
+                                   || ' text-anchor=end>' || label || '</text>', '' ORDER BY x::DOUBLE)
+                   FROM ticks WHERE embed_head() + x::DOUBLE + 11 <= h - 2), '')
+    || '</g>'
+    || (SELECT string_agg('<text class=name x=' || round(embed_gutter() + (g.n - l.ord) * (w - embed_gutter()) / g.n::DOUBLE + 6, 2)
+                          || ' y=' || (embed_head() - 8) || '>' || duckweb_escape(embed_short(l.id, l.label)) || '</text>', '' ORDER BY l.ord)
+          FROM (SELECT id, label, row_number() OVER (ORDER BY list_position((SELECT ids FROM ids), id)) AS ord
+                  FROM lanes WHERE list_contains(embed_lanes(), id)) l)
+    || '</svg>')
+  FROM raw, g);
+
 CREATE OR REPLACE MACRO route_embed(method, route) AS TABLE (
             SELECT duckweb_head(400, 'text/plain; charset=utf-8', '')
               FROM duckweb_match(route, '/embed.svg') WHERE method = 'GET' AND embed_params(route)['bad']
-  UNION ALL SELECT duckweb_chunk('bad parameters: start and end are ISO 8601 or now, duration is Nh, Nd or Nw (1h to 5 years), width and height are 200 to 2400' || chr(10))
+  UNION ALL SELECT duckweb_chunk('bad parameters: start and end are ISO 8601 or now, duration is Nh, Nd or Nw (1h to 5 years), width and height are 200 to 2400, layout is horizontal, vertical or auto' || chr(10))
               FROM duckweb_match(route, '/embed.svg') WHERE method = 'GET' AND embed_params(route)['bad']
   UNION ALL SELECT duckweb_head(200, 'image/svg+xml; charset=utf-8',
                 duckweb_header('Cache-Control', 'public, max-age=60, s-maxage=300')
@@ -86,7 +131,8 @@ CREATE OR REPLACE MACRO route_embed(method, route) AS TABLE (
                 || duckweb_header('X-Content-Type-Options', 'nosniff')
                 || duckweb_header('Content-Security-Policy', 'default-src ''none''; style-src ''unsafe-inline'''))
               FROM duckweb_match(route, '/embed.svg') WHERE method = 'GET' AND NOT embed_params(route)['bad']
-  UNION ALL SELECT duckweb_chunk(embed_svg(p['f'], p['t'], p['w'], p['h']))
+  UNION ALL SELECT duckweb_chunk(CASE WHEN p['v'] THEN embed_svg_v(p['f'], p['t'], p['w'], p['h'])
+                                      ELSE embed_svg(p['f'], p['t'], p['w'], p['h']) END)
               FROM duckweb_match(route, '/embed.svg'), (SELECT embed_params(route) AS p) x
               WHERE method = 'GET' AND NOT p['bad']
   UNION ALL SELECT duckweb_end() FROM duckweb_match(route, '/embed.svg') WHERE method = 'GET'
@@ -147,7 +193,7 @@ CREATE OR REPLACE MACRO scroll_strip(p) AS (
       || (SELECT string_agg('<foreignObject x=' || (off + i * tw) || ' y=0 width=' || tw || ' height=' || h
             || '><img loading=lazy decoding=async alt="' || scroll_iso(e - (n - i) * step) || '" width=' || tw || ' height=' || h
             || ' src="/embed.svg?start=' || scroll_iso(e - (n - i) * step) || '&amp;end=' || scroll_iso(e - (n - i - 1) * step)
-            || '&amp;width=' || tw || '&amp;height=' || h || '"></foreignObject>', '' ORDER BY i)
+            || '&amp;width=' || tw || '&amp;height=' || h || '&amp;layout=horizontal"></foreignObject>', '' ORDER BY i)
           FROM range(n) r(i))
       || '</svg>'
   FROM lay);
