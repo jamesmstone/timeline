@@ -470,14 +470,22 @@ pkgs.testers.runNixOSTest {
         tall = get(machine, "/embed.svg?start=2026-01-04T00:00:00Z&end=2026-01-19T00:00:00Z&width=1000&height=700", port=8792)
         ET.fromstring(tall)
         assert 'height="700"' in tall and 'viewBox="0.00 0 1000 700"' in tall, tall[:400]
-        for bad in ["start=x", "duration=1y", "duration=10m", "start=2026-01-02T00:00:00Z&end=2026-01-01T00:00:00Z", "width=abc", "height=abc"]:
+        vert = get(machine, "/embed.svg?start=2026-01-04T00:00:00Z&end=2026-01-19T00:00:00Z&maxWidth=600px", port=8792)
+        vroot = ET.fromstring(vert)
+        assert vroot.get("width") == "600" and vroot.get("height") == "900" and 'transform="matrix(0 1 -' in vert, vert[:400]
+        for lane in ["hr", "stress", "sleep", "steps", "music", "family", "read"]:
+            assert f'data-lane="{lane}"' in vert, lane
+        assert ">Heart</text>" in vert and "77 bpm" in vert
+        assert "matrix(" not in get(machine, "/embed.svg?start=2026-01-04T00:00:00Z&end=2026-01-19T00:00:00Z&maxWidth=600px&layout=horizontal", port=8792)
+        assert 'height="900"' in get(machine, "/embed.svg?start=2026-01-04T00:00:00Z&end=2026-01-19T00:00:00Z&width=1000&layout=vertical", port=8792)
+        for bad in ["layout=sideways", "start=x", "duration=1y", "duration=10m", "start=2026-01-02T00:00:00Z&end=2026-01-01T00:00:00Z", "width=abc", "height=abc"]:
             assert status(machine, "/embed.svg?" + bad, port=8792) == "400", bad
 
     with subtest("the private homepage is a strip of lazy tiles with an older page in a lazy frame"):
         page = get(machine, "/?view=scroll&end=2026-01-19T00:00:00Z&step=1w&count=3&more=2&w=400&h=300", port=8792)
         tiles = re.findall(r'<img loading=lazy [^>]*src="(/embed\.svg\?[^"]+)"', page)
         assert len(tiles) == 3, tiles
-        assert html.unescape(tiles[-1]) == "/embed.svg?start=2026-01-12T00:00:00Z&end=2026-01-19T00:00:00Z&width=400&height=300", tiles
+        assert html.unescape(tiles[-1]) == "/embed.svg?start=2026-01-12T00:00:00Z&end=2026-01-19T00:00:00Z&width=400&height=300&layout=horizontal", tiles
         assert 'width=3760 height=300' in page, page[:600]  # (2 more + 1) pages of 3 tiles of 400, and the 160 wide Earlier link
         frames = re.findall(r'<iframe loading=lazy [^>]*src="([^"]+)"', page)
         assert [html.unescape(f) for f in frames] == ["/?view=scroll&frame=1&end=2025-12-29T00:00:00Z&step=1w&count=3&more=1&m0=2&w=400&h=300"], frames

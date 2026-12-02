@@ -26,11 +26,14 @@ sleep, steps, music, family and reading.
 | `duration` | `24h`, `30d`, `1w`. Used when only one of `start` and `end` is given.    |
 | `width`    | Pixels, 200 to 2400. Defaults to 1200.                                   |
 | `maxWidth` | Caps `width`; `600px` and `600` both work.                               |
-| `height`   | Pixels, 200 to 2400. Defaults to 520; stretches the lanes, not the text. |
+| `height`   | Pixels, 200 to 2400. Defaults to 520, or 900 when vertical. Stretches the lanes, not the text. |
+| `layout`   | `horizontal`, `vertical` or `auto` (the default): vertical when under 640 wide, or taller than wide when `height` is given. |
 
 `start` and `end` together win; with one, `duration` (default a week) fills in
 the other; with neither, the week ending now. A range runs from an hour to five
-years. Always the horizontal layout.
+years. Horizontal runs time left to right with a row per lane; vertical runs time down
+the page with a column per lane, for narrow places such as a phone's
+`<source media="(max-width: 600px)">`. The scroll strip's tiles are always horizontal.
 
 ## Public instance
 
