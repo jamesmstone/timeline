@@ -64,23 +64,40 @@ CREATE OR REPLACE MACRO xml_attrs(svg) AS
   (regexp_replace(replace(svg, ' data-timeline-svg ', ' data-timeline-svg="" '),
                   '(\s[\w:-]+)=([^\s"''>]+)', '\1="\2"', 'g'));
 
+-- The embed is fetched as an image, so bytes are what it costs. Marks are one run per lane (lanes_svg_of
+-- orders them by lane), so each run goes in a <g data-lane> that the lane's fill is inherited from
+-- instead of repeating the attribute on every rect, and the trailing zeros printf leaves on
+-- the numbers are dropped (3.40 -> 3.4, 984.00 -> 984).
+CREATE OR REPLACE MACRO embed_slim(svg, ids) AS (
+  regexp_replace(regexp_replace(
+    regexp_extract(svg, '^(.*?<g class="marks"[^>]*>)', 1)
+    || coalesce((SELECT string_agg('<g data-lane="' || id || '">' || rects || '</g>', '' ORDER BY ord)
+                   FROM (SELECT id, ord,
+                                replace(array_to_string(regexp_extract_all(regexp_extract(svg, '<g class="marks"[^>]*>(.*?)</g>', 1),
+                                                                             '<rect data-lane="' || id || '"[^>]*>.*?</rect>'),
+                                                        ''), '<rect data-lane="' || id || '"', '<rect') AS rects
+                           FROM (SELECT unnest(ids) AS id, generate_subscripts(ids, 1) AS ord)) WHERE rects <> ''), '')
+    || regexp_extract(svg, '<g class="marks"[^>]*>.*?(</g>.*)$', 1),
+    '(="-?\d+)\.00"', '\1"', 'g'),
+    '(="-?\d+\.\d)0"', '\1"', 'g'));
+
 -- Taller or shorter than the natural height stretches the lanes' bands and marks only,
 -- so the text stays undistorted.
 CREATE OR REPLACE MACRO embed_svg(f, t, w, h) AS (
   WITH nat AS (SELECT lanes_h(embed_lanes()) AS lh),
        k AS (SELECT (h - axis_h()) / (lh - axis_h())::DOUBLE AS k, lh FROM nat),
        raw AS (SELECT lanes_svg_of(f, t, t - f, f, w, embed_lanes()) AS svg)
-  SELECT xml_attrs(replace(replace(replace(replace(replace(replace(raw.svg,
+  SELECT embed_slim(xml_attrs(replace(replace(replace(replace(replace(replace(raw.svg,
       '<svg xmlns="http://www.w3.org/2000/svg" ',
       '<svg xmlns="http://www.w3.org/2000/svg" width=' || w || ' height=' || h || ' '),
     ' 0 ' || w || ' ' || k.lh || '"', ' 0 ' || w || ' ' || h || '"'),
     'preserveAspectRatio="xMinYMin slice">', 'preserveAspectRatio="xMinYMin slice">' || embed_style()),
-    '<g class=bands>', '<g class=bands transform="translate(0 ' || axis_h() || ') scale(1 ' || k.k || ') translate(0 -' || axis_h() || ')">'),
-    '<g class=marks>', '<g class=marks transform="translate(0 ' || axis_h() || ') scale(1 ' || k.k || ') translate(0 -' || axis_h() || ')">'),
+    '<g class=bands>', '<g class=bands transform="translate(0 ' || axis_h() || ') scale(1 ' || round(k.k, 6) || ') translate(0 -' || axis_h() || ')">'),
+    '<g class=marks>', '<g class=marks transform="translate(0 ' || axis_h() || ') scale(1 ' || round(k.k, 6) || ') translate(0 -' || axis_h() || ')">'),
     '</svg>',
     (SELECT string_agg('<text class=name x=6 y=' || round(axis_h() + (l.ord - 1) * lane_h() * k.k + 16, 2) || '>' || duckweb_escape(l.label) || '</text>', '' ORDER BY l.ord)
        FROM (SELECT id, label, row_number() OVER (ORDER BY list_position(embed_lanes(), id)) AS ord FROM lanes WHERE list_contains(embed_lanes(), id)) l)
-    || '</svg>'))
+    || '</svg>'), embed_lanes())
   FROM raw, k);
 
 -- The vertical form: time runs down the page, one column per lane, hr leftmost. It draws the
@@ -103,7 +120,7 @@ CREATE OR REPLACE MACRO embed_svg_v(f, t, w, h) AS (
        raw AS (SELECT lanes_svg_of(f, t, t - f, f, h - embed_head(), ids.ids) AS svg FROM ids),
        ticks AS (SELECT unnest(regexp_extract_all(raw.svg, '<text x=([-0-9.]+) y=[-0-9]+>([^<]*)</text>', 1)) AS x,
                         unnest(regexp_extract_all(raw.svg, '<text x=([-0-9.]+) y=[-0-9]+>([^<]*)</text>', 2)) AS label FROM raw)
-  SELECT xml_attrs(
+  SELECT embed_slim(xml_attrs(
     '<svg xmlns="http://www.w3.org/2000/svg" width=' || w || ' height=' || h || ' viewBox="0 0 ' || w || ' ' || h
     || '" role=img aria-label="Timeline lanes" data-timeline-svg data-from=' || f::BIGINT || ' data-to=' || t::BIGINT
     || ' data-span=' || (t - f)::BIGINT || ' preserveAspectRatio="xMinYMin slice">' || embed_style()
@@ -119,7 +136,7 @@ CREATE OR REPLACE MACRO embed_svg_v(f, t, w, h) AS (
                           || ' y=' || (embed_head() - 8) || '>' || duckweb_escape(embed_short(l.id, l.label)) || '</text>', '' ORDER BY l.ord)
           FROM (SELECT id, label, row_number() OVER (ORDER BY list_position((SELECT ids FROM ids), id)) AS ord
                   FROM lanes WHERE list_contains(embed_lanes(), id)) l)
-    || '</svg>')
+    || '</svg>'), (SELECT ids FROM ids))
   FROM raw, g);
 
 CREATE OR REPLACE MACRO route_embed(method, route) AS TABLE (
