@@ -478,7 +478,13 @@ pkgs.testers.runNixOSTest {
         assert ">Heart</text>" in vert and "77 bpm" in vert
         assert "matrix(" not in get(machine, "/embed.svg?start=2026-01-04T00:00:00Z&end=2026-01-19T00:00:00Z&maxWidth=600px&layout=horizontal", port=8792)
         assert 'height="900"' in get(machine, "/embed.svg?start=2026-01-04T00:00:00Z&end=2026-01-19T00:00:00Z&width=1000&layout=vertical", port=8792)
-        for bad in ["layout=sideways", "start=x", "duration=1y", "duration=10m", "start=2026-01-02T00:00:00Z&end=2026-01-01T00:00:00Z", "width=abc", "height=abc"]:
+        for q in ["", "&maxWidth=600px"]:
+            base = "/embed.svg?start=2026-01-04T00:00:00Z&end=2026-01-19T00:00:00Z&width=1000" + q
+            assert "<title>" in get(machine, base, port=8792) and "<title>" in get(machine, base + "&titles=1", port=8792)
+            quiet = get(machine, base + "&titles=0", port=8792)
+            ET.fromstring(quiet)
+            assert "<title>" not in quiet and 'data-lane="hr"' in quiet, quiet[:300]
+        for bad in ["layout=sideways", "start=x", "duration=1y", "duration=10m", "start=2026-01-02T00:00:00Z&end=2026-01-01T00:00:00Z", "width=abc", "height=abc", "titles=2"]:
             assert status(machine, "/embed.svg?" + bad, port=8792) == "400", bad
 
     with subtest("the private homepage is a strip of lazy tiles with an older page in a lazy frame"):
