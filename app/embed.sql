@@ -98,7 +98,7 @@ CREATE OR REPLACE MACRO embed_svg(f, t, w, h) AS (
     '</svg>',
     (SELECT string_agg('<text class=name x=6 y=' || round(axis_h() + (l.ord - 1) * lane_h() * k.k + 16, 2) || '>' || duckweb_escape(l.label) || '</text>', '' ORDER BY l.ord)
        FROM (SELECT id, label, row_number() OVER (ORDER BY list_position(embed_lanes(), id)) AS ord FROM lanes WHERE list_contains(embed_lanes(), id)) l)
-    || '</svg>'), embed_lanes())
+    || '</svg>')), embed_lanes())
   FROM raw, k);
 
 -- The vertical form: time runs down the page, one column per lane, hr leftmost. It draws the
@@ -140,6 +140,9 @@ CREATE OR REPLACE MACRO embed_svg_v(f, t, w, h) AS (
     || '</svg>'), (SELECT ids FROM ids))
   FROM raw, g);
 
+CREATE OR REPLACE MACRO embed_titles(svg, drop) AS
+  (CASE WHEN drop THEN regexp_replace(svg, '<title>[^<]*</title>', '', 'g') ELSE svg END);
+
 CREATE OR REPLACE MACRO route_embed(method, route) AS TABLE (
             SELECT duckweb_head(400, 'text/plain; charset=utf-8', '')
               FROM duckweb_match(route, '/embed.svg') WHERE method = 'GET' AND embed_params(route)['bad']
@@ -151,10 +154,9 @@ CREATE OR REPLACE MACRO route_embed(method, route) AS TABLE (
                 || duckweb_header('X-Content-Type-Options', 'nosniff')
                 || duckweb_header('Content-Security-Policy', 'default-src ''none''; style-src ''unsafe-inline'''))
               FROM duckweb_match(route, '/embed.svg') WHERE method = 'GET' AND NOT embed_params(route)['bad']
-  UNION ALL SELECT duckweb_chunk(CASE WHEN p['notitles'] THEN regexp_replace(svg, '<title>[^<]*</title>', '', 'g') ELSE svg END)
-              FROM duckweb_match(route, '/embed.svg'), (SELECT embed_params(route) AS p) x,
-                   LATERAL (SELECT CASE WHEN p['v'] THEN embed_svg_v(p['f'], p['t'], p['w'], p['h'])
-                                        ELSE embed_svg(p['f'], p['t'], p['w'], p['h']) END AS svg) y
+  UNION ALL SELECT duckweb_chunk(embed_titles(CASE WHEN p['v'] THEN embed_svg_v(p['f'], p['t'], p['w'], p['h'])
+                                                   ELSE embed_svg(p['f'], p['t'], p['w'], p['h']) END, p['notitles']))
+              FROM duckweb_match(route, '/embed.svg'), (SELECT embed_params(route) AS p) x
               WHERE method = 'GET' AND NOT p['bad']
   UNION ALL SELECT duckweb_end() FROM duckweb_match(route, '/embed.svg') WHERE method = 'GET'
 );
