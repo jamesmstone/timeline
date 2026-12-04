@@ -2,6 +2,27 @@
 
 Duckweb pages over the scraped SQLite databases, as two instances on hermanii.
 
+## Edge
+
+`timeline.jamesst.one` is already a proxied Cloudflare record (A to the sgp Caddy edge, which
+reverse-proxies to duckweb on hermanii), with a `respect_origin` cache rule. The pages are SQL
+rendered per request from live databases, so the origin cannot move; `worker/index.js` is a
+Cloudflare Worker route on that same record (`wrangler.jsonc`), and `fetch(request)` inside it
+reaches the unchanged origin. It adds three things: only `GET` and `HEAD` pass; a successful
+`/embed.svg`, `/lanes.svg` or `/api/<name>.json` response is also stored for a day under a
+separate key; and when the origin fails (5xx, timeout, unreachable) that last good copy is
+served with `X-Timeline-Stale: 1` instead of an error, or a 502 if there is none. Everything
+else, headers and status codes included, passes through, so `Cache-Control` stays the origin's
+decision. `bun test worker` covers it; CI dry-runs the bundle and `.forgejo/workflows/deploy.yml`
+deploys on `main`, skipping when `CLOUDFLARE_APITOKEN` is unset.
+
+Go-live: deploy the Worker (the route takes over `timeline.jamesst.one/*` at once; no DNS
+change). Rollback: delete the route (Cloudflare dashboard, Workers & Pages, `timeline-jamesst-one`,
+Settings, Domains & Routes) or `bunx wrangler delete`; traffic returns to the origin path it
+takes today. A service binding from another Worker in the zone to `timeline-jamesst-one` gets the
+same stale fallback: a plain same-zone `fetch` from another Worker is not guaranteed to pass through this Worker or the
+edge cache.
+
 ## Private homepage
 
 On the private instance `/` is a sideways strip of `/embed.svg` tiles, newest at the right,

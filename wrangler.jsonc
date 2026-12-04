@@ -1,0 +1,10 @@
+{
+	"$schema": "https://unpkg.com/wrangler@4.170.0/config-schema.json",
+	"name": "timeline-jamesst-one",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-11-01",
+	"observability": { "enabled": true },
+	"workers_dev": false,
+	"preview_urls": false,
+	"routes": [{ "pattern": "timeline.jamesst.one/*", "zone_name": "jamesst.one" }]
+}

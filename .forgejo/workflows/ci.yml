@@ -27,3 +27,13 @@ jobs:
 
       - name: Run Nix flake check
         run: nix flake check -L
+
+  cloudflare-build:
+    runs-on: native
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate the Worker bundle
+        run: nix develop -c bunx wrangler@4.170.0 deploy --dry-run
